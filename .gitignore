@@ -1,0 +1,33 @@
+# ==============================================================================
+# .gitignore - Bot de Conducción API
+# ==============================================================================
+
+# --- Variables de entorno (NUNCA subir a Git) ---
+.env
+
+# --- Credenciales ---
+credentials/
+*.json
+!package.json
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+venv/
+ENV/
+
+# --- IDE ---
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# --- Logs ---
+*.log
+
+# --- Docker ---
+postgres_data/
+redis_data/

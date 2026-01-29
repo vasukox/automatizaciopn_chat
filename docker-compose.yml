@@ -1,0 +1,119 @@
+version: '3.8'
+
+services:
+  # ===========================================
+  # BASE DE DATOS POSTGRESQL
+  # ===========================================
+  db:
+    image: postgres:16-alpine
+    container_name: bot_conduccion_db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-bot_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-bot_secret_2024}
+      POSTGRES_DB: ${POSTGRES_DB:-bot_conduccion}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-bot_user} -d ${POSTGRES_DB:-bot_conduccion}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ===========================================
+  # REDIS (Para Celery - Tareas en segundo plano)
+  # ===========================================
+  redis:
+    image: redis:7-alpine
+    container_name: bot_conduccion_redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ===========================================
+  # API FASTAPI (El Bot)
+  # ===========================================
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: bot_conduccion_api
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    environment:
+      # Base de datos
+      DATABASE_URL: postgresql://${POSTGRES_USER:-bot_user}:${POSTGRES_PASSWORD:-bot_secret_2024}@db:5432/${POSTGRES_DB:-bot_conduccion}
+      # Redis
+      REDIS_URL: redis://redis:6379/0
+      # OpenAI
+      OPENAI_API_KEY: ${OPENAI_API_KEY}
+      # WhatsApp (Meta)
+      WHATSAPP_TOKEN: ${WHATSAPP_TOKEN}
+      WHATSAPP_PHONE_ID: ${WHATSAPP_PHONE_ID}
+      WHATSAPP_VERIFY_TOKEN: ${WHATSAPP_VERIFY_TOKEN}
+      # Google Sheets
+      GOOGLE_CREDENTIALS_PATH: /app/credentials/google_credentials.json
+    volumes:
+      - ./app:/app/app:ro
+      - ./credentials:/app/credentials:ro
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  # ===========================================
+  # CELERY WORKER (Seguimientos automáticos)
+  # ===========================================
+  celery_worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: bot_conduccion_celery
+    restart: unless-stopped
+    command: celery -A app.celery_app worker --loglevel=info
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-bot_user}:${POSTGRES_PASSWORD:-bot_secret_2024}@db:5432/${POSTGRES_DB:-bot_conduccion}
+      REDIS_URL: redis://redis:6379/0
+      OPENAI_API_KEY: ${OPENAI_API_KEY}
+      WHATSAPP_TOKEN: ${WHATSAPP_TOKEN}
+      WHATSAPP_PHONE_ID: ${WHATSAPP_PHONE_ID}
+    volumes:
+      - ./app:/app/app:ro
+      - ./credentials:/app/credentials:ro
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  # ===========================================
+  # CELERY BEAT (Scheduler - Dispara seguimientos)
+  # ===========================================
+  celery_beat:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: bot_conduccion_beat
+    restart: unless-stopped
+    command: celery -A app.celery_app beat --loglevel=info
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-bot_user}:${POSTGRES_PASSWORD:-bot_secret_2024}@db:5432/${POSTGRES_DB:-bot_conduccion}
+      REDIS_URL: redis://redis:6379/0
+    depends_on:
+      - celery_worker
+
+volumes:
+  postgres_data:
+  redis_data:
